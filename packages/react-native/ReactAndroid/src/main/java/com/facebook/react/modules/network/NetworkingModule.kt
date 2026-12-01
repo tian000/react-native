@@ -83,7 +83,7 @@ public class NetworkingModule(
     @Throws(IOException::class) fun toResponseData(data: ByteArray): WritableMap
   }
 
-  private val transport: HttpTransport
+  private val transport: Lazy<HttpTransport>
   private val cookieHandler = ForwardingCookieHandler()
   private val defaultUserAgent: String?
   private var cookieJarContainer: CookieJarContainer? = null
@@ -92,6 +92,7 @@ public class NetworkingModule(
   private val uriHandlers: MutableList<UriHandler> = ArrayList()
   private val responseHandlers: MutableList<ResponseHandler> = ArrayList()
   @Volatile private var shuttingDown = false
+  private var usesDefaultClient = false
 
   init {
     var resolvedClient: OkHttpClient = client
@@ -102,7 +103,15 @@ public class NetworkingModule(
       }
       resolvedClient = clientBuilder.build()
     }
-    transport = OkHttpTransport(resolvedClient) { customClientBuilder }
+    val okHttp = OkHttpTransport(resolvedClient) { customClientBuilder }
+    // Choose once, after the default constructor and any native client hooks have run.
+    transport = lazy {
+      if (usesDefaultClient && customClientBuilder == null) {
+        PlatformHttpEngine.createIfEnabled(reactContext, cookieHandler) ?: okHttp
+      } else {
+        okHttp
+      }
+    }
 
     val cookieJar = resolvedClient.cookieJar()
     cookieJarContainer =
@@ -134,7 +143,9 @@ public class NetworkingModule(
   /** @param context the ReactContext of the application */
   public constructor(
       context: ReactApplicationContext
-  ) : this(context, null, OkHttpClientProvider.createClient(context.applicationContext), null)
+  ) : this(context, null, OkHttpClientProvider.createClient(context.applicationContext), null) {
+    usesDefaultClient = OkHttpClientProvider.factory == null
+  }
 
   /**
    * @param context the ReactContext of the application
@@ -581,7 +592,7 @@ public class NetworkingModule(
             requestId,
         )
     val options = HttpOptions(timeout, withCredentials, downloadProgress)
-    val call = transport.newCall(request, options)
+    val call = transport.value.newCall(request, options)
 
     NetworkEventUtil.onCreateRequest(
         devToolsRequestId,

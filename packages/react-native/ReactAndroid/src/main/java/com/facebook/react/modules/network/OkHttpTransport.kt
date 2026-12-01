@@ -94,7 +94,14 @@ internal class OkHttpRequestBody(private val body: RequestBody) : HttpRequestBod
 
   override fun contentLength(): Long = body.contentLength()
 
-  override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
+  override fun writeTo(sink: BufferedSink) =
+      ((body as? ProgressRequestBody)?.innerBody() ?: body).writeTo(sink)
+
+  override val uploadProgress: ProgressListener?
+    get() =
+        (body as? ProgressRequestBody)?.let { progress ->
+          ProgressListener { bytes, length, _ -> progress.reportProgress(bytes, length) }
+        }
 
   fun toOkHttp(): RequestBody = body
 }

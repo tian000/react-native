@@ -52,6 +52,10 @@ internal class ProgressRequestBody(
 
   fun innerBody(): RequestBody = requestBody
 
+  fun reportProgress(bytesWritten: Long, length: Long) {
+    progressListener.onProgress(bytesWritten, length, bytesWritten == length)
+  }
+
   private fun outputStreamSink(sink: BufferedSink): Sink {
     return Okio.sink(
         object : FilterOutputStream(sink.outputStream()) {
@@ -75,7 +79,7 @@ internal class ProgressRequestBody(
           fun sendProgressUpdate() {
             val bytesWritten = count
             val contentLength = contentLength()
-            progressListener.onProgress(bytesWritten, contentLength, bytesWritten == contentLength)
+            reportProgress(bytesWritten, contentLength)
           }
         },
     )

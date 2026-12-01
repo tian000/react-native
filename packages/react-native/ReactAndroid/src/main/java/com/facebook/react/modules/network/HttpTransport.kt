@@ -16,8 +16,9 @@ import okio.BufferedSink
 import okio.BufferedSource
 import okio.ByteString
 
-/** A call is created before it is enqueued so cancellation can be registered first. */
+/** Executes HTTP requests without exposing either transport library to the caller. */
 internal fun interface HttpTransport {
+  /** Creates a call without sending it, so callers can register cancellation before enqueuing. */
   fun newCall(request: HttpRequest, options: HttpOptions): HttpCall
 }
 
@@ -27,13 +28,30 @@ internal data class HttpRequest(
     val headers: List<Pair<String, String>>,
     val body: HttpRequestBody?,
     val id: Int,
-)
+) {
+  init {
+    require(method.isNotEmpty()) { "method.isEmpty() == true" }
+    when (method) {
+      "GET",
+      "HEAD" -> require(body == null) { "method $method must not have a request body." }
+      "POST",
+      "PUT",
+      "PATCH",
+      "PROPPATCH",
+      "REPORT" -> require(body != null) { "method $method must have a request body." }
+    }
+  }
+}
 
 internal data class HttpOptions(
     val timeoutMillis: Int,
     val withCredentials: Boolean,
     val downloadProgress: ProgressListener?,
-)
+) {
+  init {
+    require(timeoutMillis >= 0) { "timeout < 0" }
+  }
+}
 
 internal interface HttpRequestBody {
   val contentType: String?
@@ -47,9 +65,13 @@ internal interface HttpRequestBody {
 }
 
 internal interface HttpCall {
+  /** Cancels the request, including while the response body is being read. */
   fun cancel()
 
-  /** Delivers headers before reading the body. The receiver must close the response. */
+  /**
+   * Delivers failure or response headers. Body read failures are reported by the stream. The
+   * receiver must close the response, including if it does not consume the entire body.
+   */
   fun enqueue(callback: Callback)
 
   interface Callback {
@@ -123,4 +145,18 @@ internal fun List<Pair<String, String>>.toEventHeaders(): Map<String, String> {
     result[name] = result[name]?.let { "$it, $value" } ?: value
   }
   return result
+}
+
+// Media type parameters are optional. Invalid or unsupported charsets fall back to UTF-8.
+private val charsetParameter =
+    Regex("""(?:^|;)\s*charset\s*=\s*(?:"([^"]*)"|'([^']*)'|([^;\s]+))""", RegexOption.IGNORE_CASE)
+
+internal fun httpCharset(contentType: String?): Charset {
+  val parameter = contentType?.let(charsetParameter::find) ?: return Charsets.UTF_8
+  val name = parameter.groups[1]?.value ?: parameter.groups[2]?.value ?: parameter.groups[3]?.value
+  return try {
+    name?.let(Charset::forName) ?: Charsets.UTF_8
+  } catch (_: IllegalArgumentException) {
+    Charsets.UTF_8
+  }
 }
