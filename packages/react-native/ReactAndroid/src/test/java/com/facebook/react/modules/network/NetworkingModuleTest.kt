@@ -16,7 +16,6 @@ import com.facebook.react.bridge.JavaOnlyMap
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.WritableArray
 import com.facebook.react.bridge.WritableMap
-import com.facebook.react.common.network.OkHttpCallUtil
 import com.facebook.testutils.shadows.ShadowArguments
 import com.facebook.testutils.shadows.ShadowInspectorNetworkReporter
 import com.facebook.testutils.shadows.ShadowSoLoader
@@ -54,8 +53,7 @@ import org.robolectric.annotation.Config
 
 /** Tests [NetworkingModule] */
 @Config(
-    shadows =
-        [ShadowArguments::class, ShadowSoLoader::class, ShadowInspectorNetworkReporter::class],
+    shadows = [ShadowArguments::class, ShadowSoLoader::class, ShadowInspectorNetworkReporter::class]
 )
 @RunWith(RobolectricTestRunner::class)
 class NetworkingModuleTest {
@@ -63,7 +61,6 @@ class NetworkingModuleTest {
   private lateinit var networkingModule: NetworkingModule
   private lateinit var httpClient: OkHttpClient
   private lateinit var context: ReactApplicationContext
-  private lateinit var okHttpCallUtil: MockedStatic<OkHttpCallUtil>
   private lateinit var requestBodyUtil: MockedStatic<RequestBodyUtil>
   private lateinit var requestArgumentCaptor: KArgumentCaptor<Request>
 
@@ -82,7 +79,6 @@ class NetworkingModuleTest {
 
     networkingModule = NetworkingModule(context, "", httpClient, null)
 
-    okHttpCallUtil = mockStatic(OkHttpCallUtil::class.java)
     requestArgumentCaptor = argumentCaptor()
   }
 
@@ -94,10 +90,7 @@ class NetworkingModuleTest {
         .thenCallRealMethod()
   }
 
-  @After
-  fun tearDown() {
-    okHttpCallUtil.close()
-  }
+  @After fun tearDown() {}
 
   @Test
   fun testGetWithoutHeaders() {
@@ -454,7 +447,7 @@ class NetworkingModuleTest {
                     "content-disposition",
                     "filename=\"测试photo.jpg\"; filename*=utf-8''%E6%B5%8B%E8%AF%95photo.jpg",
                 ),
-            ),
+            )
         ),
     )
 
@@ -533,16 +526,7 @@ class NetworkingModuleTest {
     verify(httpClient, times(3)).newCall(any())
 
     networkingModule.invalidate()
-    val requestIdArguments = argumentCaptor<Int>()
-    okHttpCallUtil.verify(
-        { OkHttpCallUtil.cancelTag(any(), requestIdArguments.capture()) },
-        times(requests),
-    )
-
-    assertThat(requestIdArguments.allValues.size).isEqualTo(requests)
-    for (idx in 0 until requests) {
-      assertThat(requestIdArguments.allValues.contains(idx + 1)).isTrue
-    }
+    calls.forEach { verify(it).cancel() }
   }
 
   @Test
@@ -572,30 +556,11 @@ class NetworkingModuleTest {
     verify(httpClient, times(3)).newCall(any())
 
     networkingModule.abortRequest(requests.toDouble())
-    var clientArguments = argumentCaptor<OkHttpClient>()
-    var requestIdArguments = argumentCaptor<Int>()
-    okHttpCallUtil.verify {
-      OkHttpCallUtil.cancelTag(clientArguments.capture(), requestIdArguments.capture())
-    }
-    println(requestIdArguments.allValues)
-    assertThat(requestIdArguments.allValues.size).isEqualTo(1)
-    assertThat(requestIdArguments.allValues[0]).isEqualTo(requests)
+    verify(checkNotNull(calls.last())).cancel()
+    calls.dropLast(1).forEach { verify(checkNotNull(it), times(0)).cancel() }
 
-    // verifyStatic actually does not clear all calls so far, so we have to check for all of
-    // them.
-    // If `cancelTag` would've been called again for the aborted call, we would have had
-    // `requests + 1` calls.
     networkingModule.invalidate()
-    clientArguments = argumentCaptor<OkHttpClient>()
-    requestIdArguments = argumentCaptor<Int>()
-    okHttpCallUtil.verify(
-        { OkHttpCallUtil.cancelTag(clientArguments.capture(), requestIdArguments.capture()) },
-        times(requests),
-    )
-    assertThat(requestIdArguments.allValues.size).isEqualTo(requests)
-    for (idx in 0 until requests) {
-      assertThat(requestIdArguments.allValues.contains(idx + 1)).isTrue
-    }
+    calls.forEach { verify(checkNotNull(it)).cancel() }
   }
 
   @Test
